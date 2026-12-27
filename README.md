@@ -12,6 +12,8 @@ and later. App id: `id.situs.hanaterrazzo`.
   - **In your room** (AR): move the phone over the floor and tap it; the product stands there in its real size. Tap
     another place to move it. This mode only shows on phones that Google's AR service (ARCore) supports, and it asks for
     the camera. The picture stays on the phone.
+  - Tested on a Redmi Note 14. It must use ARCore's own camera setting (`sessionCameraConfig = null`): with SceneView's
+    default, the highest resolution, ARCore crashed there and took the app down with it.
   - It does not use Google's Scene Viewer: that closed by itself on a Redmi Note 14, also with Google's own sample.
 - **The products come from the website** (`data/items.json`), so a change there shows here without an update of the app.
   The last list is kept on the phone for when there is no connection.

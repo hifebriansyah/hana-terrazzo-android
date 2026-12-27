@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,18 +39,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.google.ar.core.Anchor
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
+import com.google.ar.core.Frame
+import com.google.ar.core.Session
 import io.github.sceneview.SceneView
 import io.github.sceneview.SurfaceType
-import io.github.sceneview.ar.PlacementScene
+import io.github.sceneview.ar.ARSceneView
+import io.github.sceneview.ar.arcore.rememberDetectedPlanes
+import io.github.sceneview.ar.placementHit
 import io.github.sceneview.math.Position
 import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
+import io.github.sceneview.rememberOnGestureListener
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.min
 
 /** A product in 3D, and in the room on a phone that Google's AR service supports. */
@@ -164,27 +170,43 @@ private fun Room(model: String) {
 private fun Camera(model: String) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
-    var placed by remember { mutableStateOf(false) }
-    PlacementScene(
+    var session by remember { mutableStateOf<Session?>(null) }
+    val frame = remember { AtomicReference<Frame?>() } // only read on a tap
+    var anchor by remember { mutableStateOf<Anchor?>(null) }
+    ARSceneView(
         Modifier.fillMaxSize(),
         engine = engine,
         modelLoader = loader,
+        // ARCore's own choice. The library takes the highest resolution, and with that ARCore crashed on a Redmi Note 14.
+        sessionCameraConfig = null,
         planeFindingMode = Config.PlaneFindingMode.HORIZONTAL,
-        instantPlacement = false, // it guesses the distance, and then the size looks wrong
-        groundShadows = true,
-        onPlaced = {},
-    ) { controller ->
-        val anchor = controller.anchors.lastOrNull()
-        SideEffect { placed = anchor != null }
-        if (anchor != null) key(anchor) {
-            AnchorNode(anchor) {
-                rememberModelInstance(loader, fileLocation = model)?.let {
-                    ModelNode(it, centerOrigin = Position(y = -1f), isEditable = true) // it stands on its lowest point
+        planeRenderer = anchor == null, // the dots on the floor, until the product stands there
+        onSessionUpdated = { now, newest ->
+            if (session !== now) session = now
+            frame.set(newest)
+        },
+        onGestureListener = rememberOnGestureListener(onSingleTapConfirmed = { event, node ->
+            val now = frame.get()
+            if (node == null && now != null) placementHit(now, now.hitTest(event), instantPlacement = false)?.let {
+                anchor?.detach()
+                anchor = it.createAnchor()
+            }
+        }),
+    ) {
+        val place = anchor
+        if (place != null) {
+            val planes by rememberDetectedPlanes(session)
+            planes.forEach { key(it) { ShadowReceiverPlane(plane = it) } }
+            key(place) {
+                AnchorNode(place) {
+                    rememberModelInstance(loader, fileLocation = model)?.let {
+                        ModelNode(it, centerOrigin = Position(y = -1f), isEditable = true) // it stands on its lowest point
+                    }
                 }
             }
         }
     }
-    if (!placed) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 72.dp, vertical = 16.dp), Alignment.TopCenter) {
+    if (anchor == null) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 72.dp, vertical = 16.dp), Alignment.TopCenter) {
         Label(
             "Move your phone slowly over the floor, then tap it.",
             Modifier.clip(CircleShape).background(Dark.copy(alpha = .8f)).padding(horizontal = 18.dp, vertical = 10.dp),
