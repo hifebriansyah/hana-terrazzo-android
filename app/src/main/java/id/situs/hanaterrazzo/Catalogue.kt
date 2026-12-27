@@ -1,6 +1,7 @@
 package id.situs.hanaterrazzo
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,6 @@ data class Item(
 ) {
     val picture get() = "$SITE/assets/images/$id.webp"
     val model get() = "$SITE/assets/3d/$id.glb"
-    val page get() = "$SITE/detail.html?id=$id"
 }
 
 data class Catalogue(val items: List<Item>, val slides: List<Int>)
@@ -104,15 +104,30 @@ class CatalogueViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun get(address: String): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 15_000
-        try {
-            if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
-            return connection.inputStream.bufferedReader().readText()
-        } finally {
-            connection.disconnect()
-        }
+    private fun get(address: String) = fetch(address).decodeToString()
+}
+
+/** The 3D model as a file on the phone: the newest one, or without a connection the one from last time. */
+suspend fun modelFile(context: Context, item: Item): File? = withContext(Dispatchers.IO) {
+    val file = File(context.cacheDir, "${item.id}.glb")
+    try {
+        val part = File(context.cacheDir, "${item.id}.part")
+        part.writeBytes(fetch(item.model))
+        part.renameTo(file)
+    } catch (_: IOException) {
+        // the old file, if there is one
+    }
+    file.takeIf { it.exists() }
+}
+
+private fun fetch(address: String): ByteArray {
+    val connection = URL(address).openConnection() as HttpURLConnection
+    connection.connectTimeout = 15_000
+    connection.readTimeout = 15_000
+    try {
+        if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
+        return connection.inputStream.readBytes()
+    } finally {
+        connection.disconnect()
     }
 }

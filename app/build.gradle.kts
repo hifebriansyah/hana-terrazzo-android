@@ -11,8 +11,9 @@ android {
         applicationId = "id.situs.hanaterrazzo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+        ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") } // real phones; the 3D engine is big
     }
 
     buildTypes {
@@ -54,6 +55,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    implementation(libs.sceneview.ar) // 3D and AR; brings Filament and ARCore
     testImplementation(libs.junit)
     testImplementation(libs.json) // org.json is part of Android, but only an empty shell in unit tests
 }

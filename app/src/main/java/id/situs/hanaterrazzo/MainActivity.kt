@@ -23,25 +23,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun Context.open(address: Uri, app: String? = null) = try {
-    startActivity(Intent(Intent.ACTION_VIEW, address).setPackage(app))
-    true
+private fun Context.open(address: Uri) = try {
+    startActivity(Intent(Intent.ACTION_VIEW, address))
 } catch (_: ActivityNotFoundException) {
-    false
+    // no browser on the phone: nothing to open it with
 }
 
 fun Context.openWhatsApp(text: String) {
     open("https://api.whatsapp.com/send".toUri().buildUpon()
         .appendQueryParameter("phone", "628989090112").appendQueryParameter("text", text).build())
-}
-
-/** Google's Scene Viewer shows the model in 3D, and in the room on a phone that can do AR. */
-fun Context.openModel(item: Item) {
-    val viewer = "https://arvr.google.com/scene-viewer/1.0".toUri().buildUpon()
-        .appendQueryParameter("file", item.model)
-        .appendQueryParameter("mode", "ar_preferred")
-        .appendQueryParameter("title", item.name)
-        .build()
-    // a phone without the Google app gets the website, which has a 3D view too
-    if (!open(viewer, "com.google.android.googlequicksearchbox")) open(item.page.toUri())
 }

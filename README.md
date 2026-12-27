@@ -6,12 +6,20 @@ and later. App id: `id.situs.hanaterrazzo`.
 
 - **Home**: slides, featured products, all products and the shop's address.
 - **A product**: price, delivery time, sizes and material, and a button to ask about it on WhatsApp.
-- **View in 3D and in your room**: opens Google's Scene Viewer, with AR on phones that can do it. Without the Google
-  app, the product's page on the website opens.
+- **View in 3D and in your room**: a screen of the app itself (`ModelScreen.kt`), made with
+  [SceneView](https://github.com/sceneview/sceneview).
+  - **3D**: one finger turns the product, two fingers make it bigger.
+  - **In your room** (AR): move the phone over the floor and tap it; the product stands there in its real size. Tap
+    another place to move it. This mode only shows on phones that Google's AR service (ARCore) supports, and it asks for
+    the camera. The picture stays on the phone.
+  - It does not use Google's Scene Viewer: that closed by itself on a Redmi Note 14, also with Google's own sample.
 - **The products come from the website** (`data/items.json`), so a change there shows here without an update of the app.
   The last list is kept on the phone for when there is no connection.
 
 Not here, but on the website: the links to shops and social media, because they have no address yet.
+
+SceneView stays at 4.34: every newer version that was checked needs Android platform 37, and this project builds with 36.
+The 3D engine makes the APK about 17 MB; it holds only the two kinds of processor that real phones have (arm64, armeabi-v7a).
 
 ## Build
 

@@ -62,17 +62,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
-private val Page = Color(0xFFFEFEFE)
-private val Ink = Color(0xFF666666)
+val Page = Color(0xFFFEFEFE)
+val Ink = Color(0xFF666666)
 private val Line = Color(0xFFEEEEEE)
 private val Green = Color(0xFFA2B29F)
-private val Dark = Color(0xFF404040)
+val Dark = Color(0xFF404040)
 private const val INTEREST = "Hana Terrazzo, Saya tertarik dengan produknya!"
 
 @Composable
 fun App(model: CatalogueViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    var in3D by rememberSaveable { mutableStateOf(false) }
     val grid = rememberLazyGridState()
     Box(Modifier.fillMaxSize().background(Page), Alignment.Center) {
         when (val s = state) {
@@ -83,8 +84,12 @@ fun App(model: CatalogueViewModel = viewModel()) {
             }
             is State.Ready -> {
                 val item = s.catalogue.items.find { it.id == open }
-                BackHandler(item != null) { open = null }
-                if (item == null) Home(s.catalogue, grid) { open = it.id } else Detail(item) { open = null }
+                BackHandler(item != null) { if (in3D) in3D = false else open = null }
+                when {
+                    item == null -> Home(s.catalogue, grid) { open = it.id }
+                    in3D -> ModelScreen(item) { in3D = false }
+                    else -> Detail(item, { in3D = true }) { open = null }
+                }
             }
         }
     }
@@ -140,7 +145,7 @@ private fun Home(catalogue: Catalogue, grid: LazyGridState, onOpen: (Item) -> Un
 }
 
 @Composable
-private fun Detail(item: Item, onBack: () -> Unit) {
+private fun Detail(item: Item, onModel: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing),
@@ -155,7 +160,7 @@ private fun Detail(item: Item, onBack: () -> Unit) {
             }
             Picture(item)
             Spacer(Modifier.height(12.dp))
-            Action("View in 3D and in your room", R.drawable.ic_box, Modifier.fillMaxWidth()) { context.openModel(item) }
+            Action("View in 3D and in your room", R.drawable.ic_box, Modifier.fillMaxWidth(), onModel)
 
             Label(item.name, size = 28.sp, weight = FontWeight.Medium, modifier = Modifier.padding(top = 20.dp))
             Box(Modifier.padding(vertical = 10.dp).size(44.dp, 3.dp).background(Green, RoundedCornerShape(2.dp)))
@@ -241,7 +246,7 @@ private fun Card(item: Item, onOpen: (Item) -> Unit) = Column(Modifier.clickable
 private fun Rule() = Box(Modifier.padding(vertical = 16.dp).fillMaxWidth().height(1.dp).background(Line))
 
 @Composable
-private fun Action(text: String, @DrawableRes icon: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
+fun Action(text: String, @DrawableRes icon: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
     modifier.clip(RoundedCornerShape(8.dp)).background(Dark).clickable(role = Role.Button, onClick = onClick).padding(16.dp, 14.dp),
     Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
 ) {
@@ -250,11 +255,11 @@ private fun Action(text: String, @DrawableRes icon: Int? = null, modifier: Modif
 }
 
 @Composable
-private fun Icon(@DrawableRes id: Int, name: String?, color: Color = Ink, size: Int = 24) =
+fun Icon(@DrawableRes id: Int, name: String?, color: Color = Ink, size: Int = 24) =
     Image(painterResource(id), name, Modifier.size(size.dp), colorFilter = ColorFilter.tint(color))
 
 @Composable
-private fun Label(
+fun Label(
     text: String,
     modifier: Modifier = Modifier,
     size: TextUnit = 15.sp,
