@@ -9,9 +9,19 @@ and later. App id: `id.situs.hanaterrazzo`.
 - **View in 3D and in your room**: a screen of the app itself (`ModelScreen.kt`), made with
   [SceneView](https://github.com/sceneview/sceneview).
   - **3D**: one finger turns the product, two fingers make it bigger.
-  - **In your room** (AR): move the phone over the floor and tap it; the product stands there in its real size. Tap
-    another place to move it. This mode only shows on phones that Google's AR service (ARCore) supports, and it asks for
-    the camera. The picture stays on the phone.
+  - **In your room** (AR): point the ring at the floor and tap; the product stands there in its real size. This mode only
+    shows on phones that Google's AR service (ARCore) supports, and it asks for the camera. The picture stays on the phone.
+    The controls are like those of `../pocket-web` (`Hands.kt`, tested by `HandsTest.kt`):
+
+    | You | It |
+    |---|---|
+    | Drag beside the product | Turns it |
+    | Drag the product, or tap another place | Moves it |
+    | Two fingers | Bigger or smaller, 10% to 300%; twist to turn. The size is shown at the top |
+    | Tap the size at the top | Real size again |
+    | Hold one finger still | First size and direction again |
+
+    The iOS app does not have these: Quick Look is Apple's own viewer, with its own controls.
   - Tested on a Redmi Note 14. It must use ARCore's own camera setting (`sessionCameraConfig = null`): with SceneView's
     default, the highest resolution, ARCore crashed there and took the app down with it.
   - It does not use Google's Scene Viewer: that closed by itself on a Redmi Note 14, also with Google's own sample.

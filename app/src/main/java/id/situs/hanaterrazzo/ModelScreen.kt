@@ -3,6 +3,8 @@ package id.situs.hanaterrazzo
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -30,35 +32,48 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.google.ar.core.Anchor
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
 import com.google.ar.core.Frame
+import com.google.ar.core.HitResult
 import com.google.ar.core.Session
 import io.github.sceneview.SceneView
 import io.github.sceneview.SurfaceType
 import io.github.sceneview.ar.ARSceneView
+import io.github.sceneview.ar.PlacementReticleVisual
+import io.github.sceneview.ar.ReticlePhase
 import io.github.sceneview.ar.arcore.rememberDetectedPlanes
 import io.github.sceneview.ar.placementHit
 import io.github.sceneview.math.Position
+import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Scale
+import io.github.sceneview.node.ModelNode
 import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
+import io.github.sceneview.rememberMaterialLoader
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
-import io.github.sceneview.rememberOnGestureListener
-import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** A product in 3D, and in the room on a phone that Google's AR service supports. */
 @Composable
@@ -165,18 +180,53 @@ private fun Room(model: String) {
     }
 }
 
-/** A tap on the floor or a table puts the product there, in its real size. Another tap moves it; two fingers turn and scale it. */
+/**
+ * A tap puts the product on the floor or a table, in its real size. The place of the first tap stays the anchor;
+ * later the product only moves relative to it ([spot], in metres). The fingers are in [Hands].
+ */
 @Composable
 private fun Camera(model: String) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
+    val materials = rememberMaterialLoader(engine)
     var session by remember { mutableStateOf<Session?>(null) }
-    val frame = remember { AtomicReference<Frame?>() } // only read on a tap
+    val frame = remember { AtomicReference<Frame?>() } // only read when a finger does something
+    var screen by remember { mutableStateOf(IntSize.Zero) }
     var anchor by remember { mutableStateOf<Anchor?>(null) }
+    var spot by remember { mutableStateOf(Position()) }
+    var ready by remember { mutableStateOf(false) } // the ring found a floor
+
+    /** The place on the floor under this point of the screen. */
+    fun floor(at: Offset): HitResult? = frame.get()?.let { placementHit(it, it.hitTest(at.x, at.y), instantPlacement = false) }
+    fun Anchor.local(hit: HitResult) = pose.inverse().compose(hit.hitPose).let { Position(it.tx(), it.ty(), it.tz()) }
+
+    val density = LocalDensity.current.density
+    val buzz = LocalHapticFeedback.current
+    val hands = remember(density) {
+        var start = Position() // where the product was when the drag began
+        Hands(
+            density,
+            onTap = { at ->
+                val place = anchor
+                if (place != null) floor(at)?.let { spot = place.local(it) }
+                else (floor(at) ?: floor(Offset(screen.width / 2f, screen.height / 2f)))?.let { anchor = it.createAnchor() }
+            },
+            onDrag = { first, to, begins ->
+                if (begins) start = spot
+                val place = anchor
+                val a = floor(first)?.let { place?.local(it) }
+                val b = floor(to)?.let { place?.local(it) }
+                if (a != null && b != null) spot = Position(start.x + b.x - a.x, start.y + b.y - a.y, start.z + b.z - a.z)
+            },
+            onReset = { buzz.performHapticFeedback(HapticFeedbackType.LongPress) },
+        )
+    }
+
     ARSceneView(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().onSizeChanged { screen = it },
         engine = engine,
         modelLoader = loader,
+        materialLoader = materials,
         // ARCore's own choice. The library takes the highest resolution, and with that ARCore crashed on a Redmi Note 14.
         sessionCameraConfig = null,
         planeFindingMode = Config.PlaneFindingMode.HORIZONTAL,
@@ -184,33 +234,52 @@ private fun Camera(model: String) {
         onSessionUpdated = { now, newest ->
             if (session !== now) session = now
             frame.set(newest)
+            hands.tick(SystemClock.uptimeMillis())
         },
-        onGestureListener = rememberOnGestureListener(onSingleTapConfirmed = { event, node ->
-            val now = frame.get()
-            if (node == null && now != null) placementHit(now, now.hitTest(event), instantPlacement = false)?.let {
-                anchor?.detach()
-                anchor = it.createAnchor()
+        onTouchEvent = { event, hit ->
+            val gone = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
+            val fingers = (0 until event.pointerCount).filter { it != gone }.map { Offset(event.getX(it), event.getY(it)) }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> hands.down(
+                    fingers[0], generateSequence(hit?.nodeOrNull) { it.parent }.any { it is ModelNode }, event.eventTime,
+                )
+                MotionEvent.ACTION_UP -> hands.up()
+                MotionEvent.ACTION_CANCEL -> hands.cancel()
+                else -> hands.move(fingers)
             }
-        }),
+            true
+        },
     ) {
         val place = anchor
-        if (place != null) {
+        if (place == null) {
+            if (screen != IntSize.Zero) PlacementReticle(screen.width / 2f, screen.height / 2f, onHitResultChanged = { ready = it != null }) {
+                PlacementReticleVisual(materials, if (ready) ReticlePhase.READY else ReticlePhase.SEARCHING)
+            }
+        } else {
             val planes by rememberDetectedPlanes(session)
             planes.forEach { key(it) { ShadowReceiverPlane(plane = it) } }
-            key(place) {
-                AnchorNode(place) {
+            AnchorNode(place) {
+                Node(position = spot, rotation = Rotation(y = hands.yaw), scale = Scale(hands.size)) {
                     rememberModelInstance(loader, fileLocation = model)?.let {
-                        ModelNode(it, centerOrigin = Position(y = -1f), isEditable = true) // it stands on its lowest point
+                        ModelNode(it, centerOrigin = Position(y = -1f)) // it stands on its lowest point
                     }
                 }
             }
         }
     }
-    if (anchor == null) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 72.dp, vertical = 16.dp), Alignment.TopCenter) {
-        Label(
-            "Move your phone slowly over the floor, then tap it.",
-            Modifier.clip(CircleShape).background(Dark.copy(alpha = .8f)).padding(horizontal = 18.dp, vertical = 10.dp),
-            color = Color.White, align = TextAlign.Center,
-        )
+
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 72.dp, vertical = 16.dp), Alignment.TopCenter) {
+        val pill = Modifier.clip(CircleShape).background(Dark.copy(alpha = .8f))
+        if (anchor == null) Label(
+            if (ready) "Tap to put it here." else "Move your phone slowly over the floor.",
+            pill.padding(horizontal = 18.dp, vertical = 10.dp), color = Color.White, align = TextAlign.Center,
+        ) else Row(
+            pill.clickable(enabled = hands.size != 1f, onClickLabel = "Real size", role = Role.Button, onClick = hands::realSize)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Icon(R.drawable.ic_ruler, null, Color.White, 18)
+            Label(if (hands.size == 1f) "Real size" else "${(hands.size * 100).roundToInt()}%  ·  Back to real size", color = Color.White)
+        }
     }
 }
